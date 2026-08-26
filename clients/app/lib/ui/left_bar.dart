@@ -180,6 +180,25 @@ class LeftBar extends ConsumerWidget {
       color: AppColors.mantle,
       position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
       items: [
+        if (h.hostKeyFingerprint != null)
+          PopupMenuItem(
+            value: 'resetTrust',
+            height: 36,
+            child: Row(
+              children: [
+                Icon(
+                  Icons.verified_user_outlined,
+                  size: 15,
+                  color: AppColors.yellow,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  l.t('left.resetHostTrust'),
+                  style: TextStyle(fontSize: 13, color: AppColors.text),
+                ),
+              ],
+            ),
+          ),
         PopupMenuItem(
           value: 'delete',
           height: 36,
@@ -196,10 +215,58 @@ class LeftBar extends ConsumerWidget {
         ),
       ],
     ).then((v) {
-      if (v == 'delete' && context.mounted) {
+      if (v == 'resetTrust' && context.mounted) {
+        _confirmResetTrust(context, ref, h);
+      } else if (v == 'delete' && context.mounted) {
         _confirmDelete(context, ref, h);
       }
     });
+  }
+
+  void _confirmResetTrust(BuildContext context, WidgetRef ref, Host h) {
+    final l = ref.read(l10nProvider);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.mantle,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: AppColors.surface0),
+        ),
+        title: Text(
+          l.t('left.resetHostTrust'),
+          style: TextStyle(fontSize: 15, color: AppColors.text),
+        ),
+        content: Text(
+          l.t('left.resetHostTrustConfirm'),
+          style: TextStyle(fontSize: 13, color: AppColors.subtext, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(
+              l.t('common.cancel'),
+              style: TextStyle(color: AppColors.subtext),
+            ),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.yellow,
+              foregroundColor: AppColors.crust,
+            ),
+            onPressed: () {
+              final conn = ref.read(connectionProvider);
+              if (conn.host?.id == h.id) {
+                ref.read(connectionProvider.notifier).disconnect();
+              }
+              ref.read(configProvider.notifier).resetHostTrust(h.id);
+              Navigator.pop(ctx);
+            },
+            child: Text(l.t('left.resetHostTrust')),
+          ),
+        ],
+      ),
+    );
   }
 
   // 删除确认。若正连着这台，先断开再删。

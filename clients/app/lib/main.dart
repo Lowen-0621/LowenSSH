@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'theme.dart';
+import 'core/crypto.dart';
 import 'core/lock_store.dart';
 import 'state/agent_provider.dart';
 import 'state/connection_provider.dart';
@@ -8,8 +9,59 @@ import 'state/settings_provider.dart';
 import 'ui/app_shell.dart';
 import 'ui/lock_screen.dart';
 
-void main() {
-  runApp(const ProviderScope(child: LowenSshApp()));
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await initializeCrypto();
+    runApp(const ProviderScope(child: LowenSshApp()));
+  } catch (e) {
+    runApp(_StartupFailureApp(message: e.toString()));
+  }
+}
+
+class _StartupFailureApp extends StatelessWidget {
+  const _StartupFailureApp({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: buildTheme(),
+    home: Scaffold(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.security_rounded, size: 42),
+                const SizedBox(height: 18),
+                const Text(
+                  '安全存储初始化失败',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(height: 1.5),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  '为避免使用不安全的默认密钥，LowenSSH 未加载主机凭据。请检查系统 Keychain 权限后重新启动。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(height: 1.5),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class LowenSshApp extends ConsumerStatefulWidget {

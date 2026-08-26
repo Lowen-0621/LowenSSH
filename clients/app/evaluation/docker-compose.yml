@@ -1,0 +1,73 @@
+name: lowenssh-proofops-lab
+
+x-node: &node
+  image: lscr.io/linuxserver/openssh-server:latest
+  environment:
+    PUID: "1000"
+    PGID: "1000"
+    TZ: Asia/Singapore
+    USER_NAME: lowen
+    USER_PASSWORD: lowenssh-lab-password
+    PASSWORD_ACCESS: "true"
+    SUDO_ACCESS: "false"
+    LOG_STDOUT: "true"
+  volumes:
+    - ./lab-node-init.sh:/custom-cont-init.d/10-proofops-lab.sh:ro
+  healthcheck:
+    test: ["CMD-SHELL", "nc -z 127.0.0.1 2222"]
+    interval: 2s
+    timeout: 1s
+    retries: 20
+  restart: "no"
+
+services:
+  web-1:
+    <<: *node
+    hostname: proofops-web-1
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Asia/Singapore
+      USER_NAME: lowen
+      USER_PASSWORD: lowenssh-lab-password
+      PASSWORD_ACCESS: "true"
+      SUDO_ACCESS: "false"
+      LOG_STDOUT: "true"
+      PROOFOPS_ROLE: web
+      PROOFOPS_SERVICES: nginx
+    ports:
+      - "127.0.0.1:22221:2222"
+
+  api-1:
+    <<: *node
+    hostname: proofops-api-1
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Asia/Singapore
+      USER_NAME: lowen
+      USER_PASSWORD: lowenssh-lab-password
+      PASSWORD_ACCESS: "true"
+      SUDO_ACCESS: "false"
+      LOG_STDOUT: "true"
+      PROOFOPS_ROLE: api
+      PROOFOPS_SERVICES: payment-api
+    ports:
+      - "127.0.0.1:22222:2222"
+
+  db-1:
+    <<: *node
+    hostname: proofops-db-1
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Asia/Singapore
+      USER_NAME: lowen
+      USER_PASSWORD: lowenssh-lab-password
+      PASSWORD_ACCESS: "true"
+      SUDO_ACCESS: "false"
+      LOG_STDOUT: "true"
+      PROOFOPS_ROLE: db
+      PROOFOPS_SERVICES: postgresql
+    ports:
+      - "127.0.0.1:22223:2222"

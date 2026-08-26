@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/agent.dart';
+import '../core/cancellation.dart';
 import '../core/chat_store.dart';
 import '../core/agent_history_store.dart';
 import '../core/events.dart';
@@ -113,6 +114,7 @@ class _HostSession {
   PendingAsk? pendingAsk;
   String? error;
   StreamSubscription<AgentEvent>? sub;
+  CancellationController? cancellation;
   int undoMark = 0; // 本轮发送前的 items 长度，中断时撤回到此
   String? conversationId;
 }
@@ -261,6 +263,7 @@ class AgentNotifier extends Notifier<AgentState> {
       confirmer: (cmd, reason) =>
           _confirm(hostId, cmd, reason), // ASK 桥接（绑定 hostId）
       history: s.history,
+      cancellation: (s.cancellation = CancellationController()).token,
     );
 
     // 消费事件流：所有回调绑定 hostId，写进对应会话
@@ -269,11 +272,13 @@ class AgentNotifier extends Notifier<AgentState> {
       onError: (e) {
         s.error = e.toString();
         s.running = false;
+        s.cancellation = null;
         _refreshIfCurrent(hostId);
         _persist(hostId); // 出错也落盘（保留已产生的对话）
       },
       onDone: () {
         s.running = false;
+        s.cancellation = null;
         _refreshIfCurrent(hostId);
         _persist(hostId); // 一轮结束落盘
       },
@@ -307,6 +312,8 @@ class AgentNotifier extends Notifier<AgentState> {
     if (hostId == null) return;
     final s = _sessions[hostId];
     if (s == null) return;
+    s.cancellation?.cancel();
+    s.cancellation = null;
     s.sub?.cancel();
     s.sub = null;
     // 若有挂起确认，按拒绝处理

@@ -8,6 +8,7 @@ import '../theme.dart';
 import 'ai_pane.dart';
 import 'app_hover_surface.dart';
 import 'connection_empty_state.dart';
+import 'proofops_pane.dart';
 import 'dialogs.dart';
 import 'left_bar.dart';
 import 'right_bar.dart';
@@ -118,6 +119,11 @@ class AppShell extends ConsumerWidget {
         key: ValueKey('monitor'),
         maxWidth: 1080,
         child: RightBar(),
+      ),
+      WorkspaceView.proofOps => const _CenteredPane(
+        key: ValueKey('proofops'),
+        maxWidth: 1280,
+        child: ProofOpsPane(),
       ),
     };
   }
