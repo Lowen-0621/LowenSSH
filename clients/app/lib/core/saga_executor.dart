@@ -119,7 +119,7 @@ class SagaTransactionEngine {
 
       for (final action in forward) {
         if (cancellation?.isCancelled ?? false) {
-          return _stopAndCompensate(
+          return await _stopAndCompensate(
             record,
             reviewedPlan.plan,
             '用户取消事务',
@@ -143,10 +143,10 @@ class SagaTransactionEngine {
         store.save(record);
         final canarySucceeded = await _executeBatch(record, action, canaries);
         if (!canarySucceeded) {
-          return _stopAndCompensate(record, reviewedPlan.plan, '金丝雀批次失败');
+          return await _stopAndCompensate(record, reviewedPlan.plan, '金丝雀批次失败');
         }
         if (cancellation?.isCancelled ?? false) {
-          return _stopAndCompensate(
+          return await _stopAndCompensate(
             record,
             reviewedPlan.plan,
             '用户取消事务',
@@ -160,7 +160,7 @@ class SagaTransactionEngine {
           offset += action.maxConcurrency
         ) {
           if (cancellation?.isCancelled ?? false) {
-            return _stopAndCompensate(
+            return await _stopAndCompensate(
               record,
               reviewedPlan.plan,
               '用户取消事务',
@@ -183,7 +183,7 @@ class SagaTransactionEngine {
           store.save(record);
           final batchSucceeded = await _executeBatch(record, action, batch);
           if (!batchSucceeded) {
-            return _stopAndCompensate(record, reviewedPlan.plan, '后续批次失败');
+            return await _stopAndCompensate(record, reviewedPlan.plan, '后续批次失败');
           }
         }
       }

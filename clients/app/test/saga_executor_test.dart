@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -93,12 +94,14 @@ class _FakeTransport implements TypedActionTransport {
   final Set<String> failCompensation;
   final List<String> executions;
   final void Function(int delta)? onActive;
+  final Future<void> Function()? beforeCompensation;
 
   _FakeTransport({
     this.failForward = const {},
     this.failCompensation = const {},
     required this.executions,
     this.onActive,
+    this.beforeCompensation,
   });
 
   @override
@@ -116,6 +119,9 @@ class _FakeTransport implements TypedActionTransport {
     try {
       await Future<void>.delayed(const Duration(milliseconds: 5));
       executions.add('${action.id}@$hostId');
+      if (action.mode == ActionMode.compensation) {
+        await beforeCompensation?.call();
+      }
       final failed = action.mode == ActionMode.compensation
           ? failCompensation.contains(hostId)
           : failForward.contains(hostId);
@@ -141,6 +147,7 @@ class _Harness {
     Set<String> failForward = const {},
     Set<String> failCompensation = const {},
     void Function(int delta)? onActive,
+    Future<void> Function()? beforeCompensation,
   }) : directory = Directory.systemTemp.createTempSync('saga-test-'),
        store = TransactionStore(
          Directory.systemTemp.createTempSync('saga-store-'),
@@ -150,6 +157,7 @@ class _Harness {
       failCompensation: failCompensation,
       executions: executions,
       onActive: onActive,
+      beforeCompensation: beforeCompensation,
     );
     engine = SagaTransactionEngine(
       store: store,
@@ -291,6 +299,51 @@ void main() {
       locks.releaseAll('tx-1');
       expect(locks.tryAcquireAll('tx-2', ['h1']), true);
     });
+
+    for (final cancelled in [false, true]) {
+      test('${cancelled ? '取消' : '失败'}补偿完成前保持主机锁', () async {
+        final compensationStarted = Completer<void>();
+        final allowCompensation = Completer<void>();
+        final cancellation = CancellationController();
+        final harness = _Harness(
+          failForward: cancelled ? {} : {'h3'},
+          onActive: (delta) {
+            if (cancelled && delta < 0) cancellation.cancel();
+          },
+          beforeCompensation: () async {
+            if (!compensationStarted.isCompleted) {
+              compensationStarted.complete();
+            }
+            await allowCompensation.future;
+          },
+        );
+        addTearDown(harness.dispose);
+        final record = harness.approved();
+        final execution = harness.engine.execute(
+          record,
+          _reviewedPlan(),
+          _cluster,
+          cancellation: cancellation.token,
+        );
+
+        try {
+          await compensationStarted.future.timeout(const Duration(seconds: 3));
+          expect(record.status, TransactionStatus.compensating);
+          expect(harness.locks.ownerOf('h1'), record.id);
+          expect(harness.locks.tryAcquireAll('tx-2', ['h1']), false);
+        } finally {
+          allowCompensation.complete();
+          await execution;
+        }
+
+        expect(
+          record.status,
+          cancelled ? TransactionStatus.cancelled : TransactionStatus.rolledBack,
+        );
+        expect(harness.locks.ownerOf('h1'), isNull);
+        expect(harness.locks.tryAcquireAll('tx-2', ['h1']), true);
+      });
+    }
 
     test('用户取消后停止传播并补偿已完成金丝雀', () async {
       final harness = _Harness();
