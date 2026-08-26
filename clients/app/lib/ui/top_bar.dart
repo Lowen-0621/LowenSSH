@@ -134,6 +134,7 @@ class _WorkspaceSwitch extends ConsumerWidget {
     (WorkspaceView.terminal, '工作台'),
     (WorkspaceView.sftp, 'SFTP'),
     (WorkspaceView.monitor, '监控'),
+    (WorkspaceView.proofOps, 'ProofOps'),
   ];
 
   @override
@@ -173,7 +174,11 @@ class _NavItem extends StatelessWidget {
     hoverColor: AppColors.text.withValues(alpha: .045),
     borderRadius: BorderRadius.circular(10),
     child: SizedBox(
-      width: label == '工作台' ? 84 : 72,
+      width: label == '工作台'
+          ? 84
+          : label == 'ProofOps'
+          ? 88
+          : 72,
       height: 40,
       child: Stack(
         alignment: Alignment.center,

@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/config.dart';
 import '../core/crypto.dart';
+import '../core/host_key.dart';
 import '../core/ssh.dart';
+import 'config_provider.dart';
 
 /// 连接阶段
 enum ConnPhase { idle, connecting, connected, error }
@@ -18,6 +20,7 @@ class ConnState {
   final String? error;
   final SshClient? client;
   final Set<String> connectedIds;
+  final HostKeyChallenge? pendingHostKey;
 
   const ConnState({
     this.phase = ConnPhase.idle,
@@ -25,6 +28,7 @@ class ConnState {
     this.error,
     this.client,
     this.connectedIds = const {},
+    this.pendingHostKey,
   });
 
   bool get isConnected => phase == ConnPhase.connected && client != null;
@@ -35,12 +39,17 @@ class ConnState {
     String? error,
     SshClient? client,
     Set<String>? connectedIds,
+    HostKeyChallenge? pendingHostKey,
+    bool clearPendingHostKey = false,
   }) => ConnState(
     phase: phase ?? this.phase,
     host: host ?? this.host,
     error: error,
     client: client ?? this.client,
     connectedIds: connectedIds ?? this.connectedIds,
+    pendingHostKey: clearPendingHostKey
+        ? null
+        : (pendingHostKey ?? this.pendingHostKey),
   );
 }
 
@@ -50,6 +59,7 @@ class _ConnEntry {
   ConnPhase phase;
   String? error;
   SshClient? client;
+  HostKeyChallenge? pendingHostKey;
   DateTime lastUsed; // LRU：最近一次被选为当前主机的时刻
 
   _ConnEntry({required this.host, this.phase = ConnPhase.connecting})
@@ -57,13 +67,14 @@ class _ConnEntry {
 }
 
 /// 同时最多保活的连接数（LRU 上限）
-const int kMaxLiveConns = 3;
+const int kMaxLiveConns = 10;
 
 /// 连接管理 Notifier —— 多连接池 + LRU。
 /// 每台主机各自保活一条 SSH 连接，切主机不再断开旧连接（终端/SFTP 得以隔离保活）。
 /// 对外 state 始终是「当前展示主机」的 ConnState。
 class ConnectionNotifier extends Notifier<ConnState> {
   final Map<String, _ConnEntry> _pool = {};
+  final Map<String, Future<void>> _connectOperations = {};
   String? _currentId; // 当前展示主机 id
 
   /// 判断某主机的 AI 任务是否在跑（LRU 踢人时跳过它）。
@@ -79,6 +90,20 @@ class ConnectionNotifier extends Notifier<ConnState> {
       .map((e) => e.key)
       .toSet();
 
+  /// 按 hostId 获取已连接客户端。只暴露已完成认证的连接。
+  SshClient? clientForHost(String hostId) {
+    final entry = _pool[hostId];
+    if (entry?.phase != ConnPhase.connected) return null;
+    return entry?.client;
+  }
+
+  Map<String, SshClient> connectedClientsSnapshot() => {
+    for (final entry in _pool.entries)
+      if (entry.value.phase == ConnPhase.connected &&
+          entry.value.client != null)
+        entry.key: entry.value.client!,
+  };
+
   /// 把某条目投影成对外 state，并带上整池的 connectedIds
   void _publish(_ConnEntry entry) {
     state = ConnState(
@@ -87,13 +112,28 @@ class ConnectionNotifier extends Notifier<ConnState> {
       error: entry.error,
       client: entry.client,
       connectedIds: connectedIds,
+      pendingHostKey: entry.pendingHostKey,
     );
   }
 
   /// 连接到指定主机：
   /// - 已在池中且已连 → 直接切为当前（不重连）
   /// - 否则新建连接，必要时按 LRU 踢掉最久未用的一台
-  Future<void> connect(Host host) async {
+  Future<void> connect(Host host) {
+    final inFlight = _connectOperations[host.id];
+    if (inFlight != null) return inFlight;
+
+    late final Future<void> operation;
+    operation = _connectOnce(host).whenComplete(() {
+      if (identical(_connectOperations[host.id], operation)) {
+        _connectOperations.remove(host.id);
+      }
+    });
+    _connectOperations[host.id] = operation;
+    return operation;
+  }
+
+  Future<void> _connectOnce(Host host) async {
     final existing = _pool[host.id];
     if (existing != null && existing.phase == ConnPhase.connected) {
       // 保活连接只保留极短的进入态，让用户看清连接对象，不拖慢返回工作台。
@@ -139,7 +179,14 @@ class ConnectionNotifier extends Notifier<ConnState> {
         password,
         privateKeyPem: pem,
         passphrase: passphrase,
+        expectedHostKeyType: host.hostKeyType,
+        expectedHostKeyFingerprint: host.hostKeyFingerprint,
       );
+      // 用户可能在握手期间删除/断开了这台主机；迟到连接不得重新入池。
+      if (!identical(_pool[host.id], entry)) {
+        client.close();
+        return;
+      }
       // 只为主页保留半秒左右的状态反馈；慢网络不会额外等待。
       final elapsed = DateTime.now().difference(visualStart);
       if (elapsed < kConnectionTransitionDuration) {
@@ -149,14 +196,42 @@ class ConnectionNotifier extends Notifier<ConnState> {
         ..client = client
         ..phase = ConnPhase.connected
         ..error = null
+        ..pendingHostKey = null
         ..lastUsed = DateTime.now();
+    } on HostKeyNotTrustedException catch (e) {
+      entry
+        ..phase = ConnPhase.error
+        ..error = e.toString()
+        ..pendingHostKey = e.challenge;
+    } on HostKeyMismatchException catch (e) {
+      entry
+        ..phase = ConnPhase.error
+        ..error =
+            '${e.toString()}\n已保存：${e.expectedFingerprint}\n'
+            '当前收到：${e.challenge.fingerprint}'
+        ..pendingHostKey = null;
     } catch (e) {
       entry
         ..phase = ConnPhase.error
-        ..error = e.toString();
+        ..error = e.toString()
+        ..pendingHostKey = null;
     }
     // 连接期间用户可能已切到别的主机，只在仍停留此主机时刷新对外 state
     if (_currentId == host.id) _publish(entry);
+  }
+
+  /// 用户核对首次连接指纹后保存信任并重新连接。
+  Future<void> trustPendingHostKey() async {
+    final challenge = state.pendingHostKey;
+    final host = state.host;
+    if (challenge == null || host == null) {
+      throw StateError('当前没有待确认的 SSH 主机指纹');
+    }
+    final trusted = ref
+        .read(configProvider.notifier)
+        .trustHost(host.id, challenge.type, challenge.fingerprint);
+    _pool.remove(host.id)?.client?.close();
+    await connect(trusted);
   }
 
   /// 切换当前展示主机（点击左栏已连接的主机时）
