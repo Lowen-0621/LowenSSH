@@ -54,9 +54,9 @@ const Map<String, Map<AppLang, String>> _dict = {
     AppLang.en: 'No API Key',
   },
   'settings.ai.hint': {
-    AppLang.zh: '填入对应供应商的 API Key 即可启用。均走 OpenAI 兼容协议。',
+    AppLang.zh: '选择供应商，填入完整 API Key 后设为当前。方舟按请求地址自动识别协议。',
     AppLang.en:
-        'Enter the API Key to enable. All use the OpenAI-compatible protocol.',
+        'Enter the full API key and activate the provider. Ark uses the base URL to select the protocol.',
   },
 
   // 终端设置页

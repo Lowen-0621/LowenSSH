@@ -1,14 +1,12 @@
-/// GLM 接入 —— OpenAI 兼容协议封装，支持 function calling + streaming + reasoning_content。
-/// 移植自 TS 版 glm.ts（CLI 用 openai sdk，这里用 dio 手写 SSE 解析）。
-///
-/// 模型无关设计：换模型只改 baseURL / model（GLM / 通义 / DeepSeek 都走 OpenAI 兼容协议）。
-/// GLM 端点是 .../paas/v4/chat/completions，baseURL 指到 .../paas/v4 即可。
+/// 大模型接入，统一处理对话、工具调用和摘要。
 library;
 
 import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'config.dart';
+
+part 'ark.dart';
 
 /// 对话消息（OpenAI chat 格式子集，够 agent loop 用）。
 /// 用一个类承载四种 role，toJson 按 role 产出对应字段。
@@ -147,19 +145,28 @@ class StreamHandlers {
 class GlmClient {
   final Dio _dio;
   final String _model;
+  final _ArkApi? _ark;
 
-  GlmClient(LlmConfig cfg)
+  GlmClient(LlmConfig cfg, {HttpClientAdapter? adapter})
       : _model = cfg.model,
-        _dio = Dio(BaseOptions(
-          baseUrl: cfg.baseURL,
-          headers: {
-            'Authorization': 'Bearer ${cfg.apiKey}',
-            'Content-Type': 'application/json',
-          },
-          // 流式响应不设接收超时，避免长思考被截断
-          connectTimeout: const Duration(seconds: 30),
-          receiveTimeout: null,
-        ));
+        _ark = _ArkApi.detect(cfg.baseURL),
+        _dio = Dio() {
+    _dio.options = BaseOptions(
+      baseUrl: cfg.baseURL.trim().replaceFirst(RegExp(r'/+$'), ''),
+      headers: {
+        if (_ark == _ArkApi.messages) ...{
+          'x-api-key': cfg.apiKey.trim(),
+          'anthropic-version': '2023-06-01',
+        } else
+          'Authorization': 'Bearer ${cfg.apiKey.trim()}',
+        'Content-Type': 'application/json',
+      },
+      // 流式响应不设接收超时，避免长思考被截断
+      connectTimeout: const Duration(seconds: 30),
+      receiveTimeout: null,
+    );
+    if (adapter != null) _dio.httpClientAdapter = adapter;
+  }
 
   /// 一次流式调用：透传 token / reasoning 增量，聚合成完整结果返回。
   /// 关闭框架自动工具执行——工具调用聚合后交回上层 loop 过门禁再执行。
@@ -168,6 +175,15 @@ class GlmClient {
     List<ToolDef> tools,
     StreamHandlers handlers,
   ) async {
+    final ark = _ark;
+    if (ark != null) {
+      final response = await _dio.post<ResponseBody>(
+        ark.path,
+        data: ark.request(_model, messages, tools, stream: true),
+        options: Options(responseType: ResponseType.stream),
+      );
+      return ark.readStream(response.data!, handlers);
+    }
     final resp = await _dio.post<ResponseBody>(
       '/chat/completions',
       data: {
@@ -269,6 +285,14 @@ class GlmClient {
 
   /// 非流式调用：用于上下文压缩的摘要请求（纯文本进出，不带工具）
   Future<String> complete(List<ChatMessage> messages) async {
+    final ark = _ark;
+    if (ark != null) {
+      final response = await _dio.post<Map<String, dynamic>>(
+        ark.path,
+        data: ark.request(_model, messages, [], stream: false),
+      );
+      return ark.readText(response.data!);
+    }
     final resp = await _dio.post<Map<String, dynamic>>(
       '/chat/completions',
       data: {

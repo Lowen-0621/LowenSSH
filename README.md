@@ -11,8 +11,6 @@ AI 驱动的 SSH 智能运维 Agent。用户给出运维目标和目标服务器
 
 公开仓库仅维护 Flutter 桌面客户端，代码位于 [`clients/app/`](clients/app/)。客户端内置 SSH 连接、Agent loop、安全门禁、上下文管理和大模型调用能力，可以独立运行。
 
-Java 后端与 Node CLI 为本地实现，不再包含在远程仓库当前版本中。
-
 ## 核心能力
 
 - **手写 Agent Loop**：实现“模型决策 → 工具调用 → 结果回灌 → 再决策”的循环。
@@ -46,7 +44,7 @@ flutter pub get
 
 ### 3. 配置大模型
 
-启动后可以在“设置”中填写 API Key、模型名称和 OpenAI 兼容接口地址。也可以通过环境变量临时注入默认 GLM Key：
+启动后可在「设置 → AI 模型」填写 API Key、模型名称和基础地址。火山方舟可选择 Messages 或 Responses 预设，详见[客户端配置](clients/app/README.md#大模型配置)。也可以通过环境变量临时注入默认 GLM Key：
 
 macOS / Linux：
 

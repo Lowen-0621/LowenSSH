@@ -24,7 +24,7 @@ logs/
 clients/cli/node_modules/
 clients/cli/dist/
 
-# 本地保留的私有实现：不再提交到远程仓库
+# 防止已移除的后端和命令行客户端被重新提交
 /src/
 /pom.xml
 /.mvn/

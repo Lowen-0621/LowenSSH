@@ -152,8 +152,8 @@ class LlmConfig {
       );
 }
 
-/// 一家大模型供应商的配置。id 固定（glm/deepseek/qwen/gpt/claude），
-/// name/baseURL/model 有内置默认值，apiKey 由用户填。均走 OpenAI 兼容协议。
+/// 一家大模型供应商的配置。id 固定，
+/// name/baseURL/model 有内置默认值，apiKey 由用户填。
 class LlmProvider {
   final String id;
   final String name;
@@ -204,7 +204,7 @@ class LlmProvider {
       );
 }
 
-/// 五家内置供应商预设（apiKey 留空待填）。baseURL 均为各家 OpenAI 兼容端点。
+/// 内置供应商预设（apiKey 留空待填）。
 const List<LlmProvider> defaultProviders = [
   LlmProvider(
     id: 'glm',
@@ -235,6 +235,18 @@ const List<LlmProvider> defaultProviders = [
     name: 'Claude',
     baseURL: 'https://api.anthropic.com/v1',
     model: 'claude-sonnet-4-6',
+  ),
+  LlmProvider(
+    id: 'ark-messages',
+    name: '方舟 Messages',
+    baseURL: 'https://ark.cn-beijing.volces.com/api/compatible',
+    model: 'ep-20261216160224-fpd9g',
+  ),
+  LlmProvider(
+    id: 'ark-responses',
+    name: '方舟 Responses',
+    baseURL: 'https://ark.cn-beijing.volces.com/api/v3',
+    model: 'ep-20261216160224-fpd9g',
   ),
 ];
 
@@ -294,7 +306,7 @@ const _uuid = Uuid();
 AppConfig _emptyConfig() => const AppConfig(hosts: []);
 
 /// 合并供应商：以内置预设为基底，用文件里同 id 的配置覆盖（保留用户填的 key/model）。
-/// 保证即使老配置缺供应商，列表也始终是完整的五家。
+/// 保证即使老配置缺供应商，列表也始终是完整的。
 List<LlmProvider> _mergeProviders(List<LlmProvider> fromFile) {
   return defaultProviders.map((preset) {
     final saved = fromFile.where((p) => p.id == preset.id).firstOrNull;

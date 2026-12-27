@@ -38,7 +38,14 @@ macOS 产物为 `build/macos/Build/Products/Release/LowenSSH.app`，可直接双
 
 首次启动后，在应用内「设置」里填入大模型 API Key（默认接入 GLM，走 OpenAI 兼容协议，可改 baseURL / model 换成任意兼容模型）。
 
-配置保存在 `~/.lowenssh/config.json`。也可通过环境变量 `GLM_API_KEY` 注入，优先级高于配置文件，且不会被写回文件。
+使用火山方舟时，在「设置 → AI 模型设置」选择下列一项，填入完整的 `ark` 开头的密钥，点击「设为当前」。两个预设均使用接入点 `ep-20261216160224-fpd9g`，可按需修改。客户端根据基础地址选择协议并自动补全路径。
+
+| 预设 | 基础地址 | 自动追加 |
+| --- | --- | --- |
+| 方舟 Messages | `https://ark.cn-beijing.volces.com/api/compatible` | `/v1/messages` |
+| 方舟 Responses | `https://ark.cn-beijing.volces.com/api/v3` | `/responses` |
+
+配置保存在 `~/.lowenssh/config.json`。GLM 也可通过环境变量 `GLM_API_KEY` 注入，优先级高于配置文件，且不会被写回文件。
 
 ## 安全说明
 
